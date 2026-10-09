@@ -104,11 +104,12 @@ class Control(Controller):
             opts = dict(value=column, label=column, checked=checked)
             fieldset.append(page.checkbox("optional", **opts))
         page.form.append(fieldset)
+        page.add_output_options()
 
     def show_report(self):
         """Use custom page layout for wider tables."""
 
-        if len(self.columns) > 3:
+        if self.format == "html" and len(self.columns) > 3:
             report = BasicWebPage()
             report.wrapper.append(report.B.H1(self.subtitle))
             report.wrapper.append(self.build_tables().node)

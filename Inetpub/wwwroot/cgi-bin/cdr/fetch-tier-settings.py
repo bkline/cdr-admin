@@ -7,13 +7,14 @@ from functools import cached_property
 from hashlib import md5
 from importlib.metadata import packages_distributions, version
 from json import dumps
-from os import environ, walk
+from os import environ, walk, uname as os_uname
 from pathlib import Path
-from sys import getwindowsversion, version as sys_version
+from platform import freedesktop_os_release
+from sys import version as sys_version
 from lxml import etree
 from cdr import run_command
 from cdrcgi import Controller
-
+import pyodbc
 
 class Control(Controller):
     """Web page creator."""
@@ -72,17 +73,17 @@ class Settings:
         secure=WEBCONFIG_SECURE,
         api=WEBCONFIG_API,
     )
+    REPOS = "/home/bkline/repos/cdr"
+    BASEDIR = environ.get("CDR_BASEDIR", "/usr/local/cdr")
     DIRECTORIES = (
-        "cdr/lib",
-        "cdr/Bin",
-        "cdr/Build",
-        "cdr/ClientFiles",
-        "cdr/Glossifier",
-        "cdr/Licensee",
-        "cdr/Mailers",
-        "cdr/Publishing",
-        "cdr/Licensee",
-        "Inetpub/wwwroot",
+        f"{REPOS}/lib",
+        f"{BASEDIR}/Bin",
+        f"{BASEDIR}/Build",
+        f"{BASEDIR}/ClientFiles",
+        f"{BASEDIR}/Licensee",
+        f"{BASEDIR}/Mailers",
+        f"{BASEDIR}/Publishing",
+        f"{REPOS}/admin/Inetpub/wwwroot",
     )
 
     def __init__(self, control):
@@ -100,8 +101,13 @@ class Settings:
         return Path(self.tier.basedir)
 
     @cached_property
-    def cursor(self):
+    def conn(self):
         """Access to the database."""
+        return self.control.conn
+
+    @cached_property
+    def cursor(self):
+        """Used for database queries."""
         return self.control.cursor
 
     @cached_property
@@ -129,8 +135,7 @@ class Settings:
 
         files = {}
         for location in self.DIRECTORIES:
-            top = f"{self.tier.drive}:/{location}"
-            for dirpath, _, filenames in walk(top):
+            for dirpath, _, filenames in walk(location):
                 if "__pycache__" not in dirpath:
                     directory = Path(dirpath)
                     node = files
@@ -149,7 +154,7 @@ class Settings:
         return files
 
     @cached_property
-    def iis_settings(self):
+    def web_settings(self):
         """Web server settings."""
 
         class Config:
@@ -164,39 +169,26 @@ class Settings:
                 self.path = path
 
             @cached_property
-            def values(self):
-                """Parse the configuration document."""
-                root = etree.parse(str(self.path)).getroot()
-                return {root.tag: self.parse(root)}
+            def build(self):
+                """Get the nginx build information."""
+                return run_command("nginx -V").stdout.strip()
 
-            def parse(self, node):
-                """Recursively walk the nodes of the document.
+            def sites(self):
+                """Get site configuration inforatmion for cdr and cdrapi."""
 
-                Required positional argument:
-                  node - DOM node of the XML configuration document
-                """
-                children = {}
-                for key in node.keys():
-                    children[key] = [node.get(key)]
-                for child in node:
-                    if not isinstance(child.tag, str):
-                        continue
-                    if child.tag not in children:
-                        children[child.tag] = []
-                    children[child.tag].append(self.parse(child))
-                for name in children:
-                    if len(children[name]) == 1:
-                        children[name] = children[name][0]
-                return children
+                payload = crossplane.parse("/etc/nginx/nginx.conf")
+                sites = {}
+                for config in payload["config"]:
+                    if config["file"].endswith("/cdr"):
+                        sites["cdr"] = config["config"]
+                    elif config["file"].endswith("cdrapi"):
+                        sites["cdrapi"] = config["config"]
+                return sites
 
-        web_config = {}
-        for name in self.WEBCONFIG:
-            path = Path(f"{self.tier.drive}:/{self.WEBCONFIG[name]}")
-            web_config[name] = Config(path).values
+        config = Config("")
         return {
-            "account": run_command("whoami").stdout.strip(),
-            "version": environ.get("SERVER_SOFTWARE"),
-            "web.config": web_config,
+            "build": config.build,
+            "sites": config.sites,
         }
 
     @cached_property
@@ -204,16 +196,38 @@ class Settings:
         """Serialize the collected settings."""
 
         opts = dict(indent=2, default=str)
-        return dumps(dict(windows=self.windows_settings), **opts)
+        return dumps(self.all_settings, **opts)
 
     @cached_property
-    def mssql_settings(self):
+    def db_settings(self):
         """Information about the SQL Server database."""
 
-        self.cursor.execute("EXEC sp_server_info")
-        settings = {}
-        for _, attr_name, attr_value in self.cursor.fetchall():
-            settings[attr_name] = attr_value
+        self.cursor.execute("SHOW ALL")
+        values = []
+        settings = {"values": values}
+        for name, value, description in self.cursor.fetchall():
+            values.append({
+                "name": name,
+                "value": value,
+                "description": description,
+            })
+        info = [
+            "SQL_DBMS_NAME", "SQL_DBMS_VER", "SQL_SERVER_NAME",
+            "SQL_DATABASE_NAME", "SQL_USER_NAME", "SQL_DRIVER_NAME",
+            "SQL_DRIVER_VER", "SQL_DRIVER_ODBC_VER",
+            "SQL_IDENTIFIER_QUOTE_CHAR", "SQL_MAX_IDENTIFIER_LEN",
+            "SQL_MAX_TABLE_NAME_LEN", "SQL_MAX_COLUMN_NAME_LEN",
+            "SQL_MAX_COLUMNS_IN_TABLE", "SQL_CATALOG_TERM", "SQL_SCHEMA_TERM",
+            "SQL_TABLE_TERM", "SQL_SEARCH_PATTERN_ESCAPE", "SQL_TXN_CAPABLE",
+        ]
+        for name in info:
+            const = getattr(pyodbc, name, None)
+            if const is None:
+                continue
+            try:
+                settings[name] = self.conn.getinfo(const)
+            except pyodbc.Error as e:
+                settings[name] = f"<not supported: {e.args[0]}>"
         return settings
 
     @cached_property
@@ -249,20 +263,31 @@ class Settings:
         return self.session.tier
 
     @cached_property
-    def windows_settings(self):
-        """Our only environment, for now."""
+    def all_settings(self):
+        """Collect all the settings into one dictionary."""
 
-        # pylint: disable-next=no-member
-        winver = getwindowsversion()
-        settings = dict(version={})
-        for name in ("major", "minor", "build", "platform", "service_pack"):
-            settings["version"][name] = getattr(winver, name, "")
+        uname = os_uname()
+        parts = uname.release.split(".")
+        major = int(parts[0]) if parts and parts[0].isdigit() else ""
+        minor = ""
+        if len(parts) > 1:
+            minor = int("".join(c for c in parts[1] if c.isdigit()) or 0)
+        os_settings = {
+            "PLATFORM": uname.sysname,
+            "RELEASE": uname.release,
+            "BUILD": uname.version,
+            "MACHINE": uname.machine,
+            "MAJOR": major,
+            "MINOR": minor,
+        }
+        distro_settings = freedesktop_os_release()
+        settings = {"os": os_settings, "distro": distro_settings}
         settings["environ"] = dict(environ)
-        path = [p for p in environ.get("PATH").split(";") if p]
+        path = [p for p in environ.get("PATH").split(":") if p]
         settings["search_path"] = path
-        settings["mssql"] = self.mssql_settings
+        settings["db"] = self.db_settings
         settings["python"] = self.python_settings
-        settings["iis"] = self.iis_settings
+        settings["web"] = self.web_settings
         settings["files"] = self.files
         settings["doctypes"] = self.doctypes
         return settings

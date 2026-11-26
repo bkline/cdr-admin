@@ -104,10 +104,10 @@ class Control(Controller):
         query = self.Query("query_term", "doc_id")
         if self.term_stem:
             query.where(f"path = '{self.NAME_PATH}'")
-            query.where(query.Condition("value", self.term_stem, "LIKE"))
+            query.where(query.Condition("value", self.term_stem, "ILIKE"))
         if self.pron_stem:
             query.where(f"path = '{self.PRON_PATH}'")
-            query.where(query.Condition("value", self.pron_stem, "LIKE"))
+            query.where(query.Condition("value", self.pron_stem, "ILIKE"))
         terms = []
         for row in query.execute(self.cursor).fetchall():
             terms.append(Term(self, row.doc_id))

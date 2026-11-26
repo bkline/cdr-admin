@@ -21,8 +21,8 @@ class Control(Controller):
     SUMMARY_SORT = "summary"
     CDR_REF = f"{{{Doc.NS}}}ref"
     CREATE_TABLES = (
-        "CREATE TABLE #board_member (person_id INT, member_id INT)",
-        "CREATE TABLE #board_summary (doc_id INT)",
+        "CREATE TEMP TABLE temp_board_member (person_id INT, member_id INT)",
+        "CREATE TEMP TABLE temp_board_summary (doc_id INT)",
     )
     INFO_PATH = "/PDQBoardMemberInfo"
     MEMBER_PATH = f"{INFO_PATH}/BoardMemberName/@cdr:ref"
@@ -128,13 +128,13 @@ class Control(Controller):
         query.where(f"b.path = '{self.BOARD_PATH}'")
         query.where(f"b.int_val = {self.board}")
         query.unique()
-        self.cursor.execute(f"INSERT INTO #board_member {query}")
+        self.cursor.execute(f"INSERT INTO temp_board_member {query}")
         query = self.Query("query_term", "doc_id").unique()
         query.where(f"path = '{self.SUMMARY_PATH}'")
         query.where(f"int_val = {self.board}")
-        self.cursor.execute(f"INSERT INTO #board_summary {query}")
+        self.cursor.execute(f"INSERT INTO temp_board_summary {query}")
         self.conn.commit()
-        query = self.Query("#board_member", "person_id", "member_id")
+        query = self.Query("temp_board_member", "person_id", "member_id")
         board_members = {}
         for row in query.execute(self.cursor).fetchall():
             board_members[row.person_id] = BoardMember(self, row)
@@ -215,8 +215,8 @@ class Control(Controller):
         query.where("r.path = '/Mailer/Recipient/@cdr:ref'")
         query.join("query_term d", "d.doc_id = s.doc_id")
         query.where(f"d.path = '{date_path}'")
-        query.join("#board_member m", "m.person_id = r.int_val")
-        query.join("#board_summary b", "b.doc_id = s.int_val")
+        query.join("temp_board_member m", "m.person_id = r.int_val")
+        query.join("temp_board_summary b", "b.doc_id = s.int_val")
         if self.historical:
             start, end = self.start, f"{self.end} 23:59:59"
             query.where(query.Condition("d.value", start, ">="))

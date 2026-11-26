@@ -190,6 +190,8 @@ class Citation:
                 raise Exception(f"{cdrid} is not a PubMed article")
             root.replace(old_node, self.pubmed_article)
             doc.xml = etree.tostring(root)
+            with open("/tmp/updated-citation.xml", "w", encoding="utf-8") as fp:
+                fp.write(repr(doc.xml))
 
         # Otherwise, build up a new document and insert NLM's info.
         else:
@@ -222,6 +224,8 @@ class Citation:
         url = f"{self.EFETCH}{pmid}"
         self.control.session.logger.info("Fetching %r", url)
         response = requests.get(url)
+        with open("/tmp/pubmed-response.xml", "w", encoding="utf-8") as fp:
+            fp.write(repr(response.content))
         root = etree.fromstring(response.content)
         node = root.find("PubmedArticle")
         if node is None:

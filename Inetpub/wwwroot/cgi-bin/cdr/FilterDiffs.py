@@ -8,7 +8,6 @@ from difflib import unified_diff
 from functools import cached_property
 from lxml import etree
 import json
-import requests
 import cdr
 from cdrapi import db
 from cdrapi.settings import Tier
@@ -18,7 +17,6 @@ from cdrcgi import Controller, FieldStorage
 class Control:
     """Wrap the processing in a single namespace."""
 
-    URL = "https://cdr.cancer.gov/cgi-bin/cdr/ShowDocXml.py?DocId={}"
     CACHED_PROD_FILTERS = f"{cdr.BASEDIR}/Filters/prod-filters.json"
 
     def run(self):
@@ -64,75 +62,45 @@ class Control:
     def logger(self):
         return cdr.Logging.get_logger("FilterDiffs")
 
-    @property
+    @cached_property
     def filter_names(self):
         """Names of all filters, including those on one tier only."""
+        return set(self.local_filters) | set(self.prod_filters)
 
-        if not hasattr(self, "_filter_names"):
-            names = set(self.local_filters) | set(self.prod_filters)
-            self._filter_names = names
-        return self._filter_names
-
-    @property
+    @cached_property
     def tier(self):
         """Name of the local tier."""
+        return Tier()
 
-        if not hasattr(self, "_tier"):
-            self._tier = Tier()
-        return self._tier
-
-    @property
+    @cached_property
     def fields(self):
         """CGI parameters."""
+        return FieldStorage()
 
-        if not hasattr(self, "_fields"):
-            self._fields = FieldStorage()
-        return self._fields
-
-    @property
+    @cached_property
     def local_filters(self):
         """Dictionary of local filters, indexed by title."""
 
-        if not hasattr(self, "_local_filters"):
-            self._local_filters = {}
-            query = db.Query("document d", "d.title", "d.xml")
-            query.join("doc_type t", "t.id = d.doc_type")
-            query.where("t.name = 'Filter'")
-            for title, xml in query.execute().fetchall():
-                self._local_filters[title] = xml
-        return self._local_filters
-
-    @property
-    def prod_filters(self):
-        """Dictionary of PROD filters, indexed by title."""
-
-        if not hasattr(self, "_prod_filters"):
-            if not self.refresh_cache:
-                try:
-                    with open(self.CACHED_PROD_FILTERS) as fp:
-                        self._prod_filters = json.load(fp)
-                    return self._prod_filters
-                except Exception as e:
-                    self.logger.warning("Failure loading from cache: %s", e)
-            self._prod_filters = {}
-            for filt in cdr.getFilters("guest", tier="PROD"):
-                url = self.URL.format(filt.id)
-                response = requests.get(url)
-                if response.status_code != requests.codes.ok:
-                    msg = f"{url}: {response.status_code} ({response.reason})"
-                    Controller.bail(msg)
-                self._prod_filters[filt.name] = response.text
-            try:
-                with open(self.CACHED_PROD_FILTERS, "w") as fp:
-                    json.dump(self._prod_filters, fp)
-            except Exception:
-                pass
-        return self._prod_filters
+        filters = {}
+        query = db.Query("document d", "d.title", "d.xml")
+        query.join("doc_type t", "t.id = d.doc_type")
+        query.where("t.name = 'Filter'")
+        for title, xml in query.execute().fetchall():
+            filters[title] = xml
+        return filters
 
     @cached_property
-    def refresh_cache(self):
-        """Flag indicating whether we need to get fresh filters from PROD."""
-        return True if self.fields.getvalue("refresh-cache") else False
+    def prod_filters(self):
+        """Dictionary of PROD filters, indexed by title.
+
+        We currently have only a single tier, so we mock PROD.
+        """
+
+        try:
+            with open(self.CACHED_PROD_FILTERS) as fp:
+                return json.load(fp)
+        except Exception as e:
+            Controller.bail(f"Failure loading from cache: {e}")
 
     @staticmethod
     def normalize(xml):

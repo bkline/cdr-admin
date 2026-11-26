@@ -40,6 +40,7 @@ class Control(Controller):
     SSH_KEY = "/etc/cdroperator_rsa"
     CDRSTAGING = "/sftp/sftphome/cdrstaging"
     AUDIO_DIR = f"{CDRSTAGING}/ciat/{TIER.name.lower()}/Audio"
+    AUDIO_DIR = f"{TIER.basedir}/sftp_files/Audio"
     TARGET_DIR = f"{AUDIO_DIR}/Term_Audio"
     INSTRUCTIONS = (
         "This script generates two zip-compressed archives containing Excel "
@@ -88,15 +89,19 @@ class Control(Controller):
                 f"{self.target}/{self.WEEK}.zip",
                 f"{self.target}/{self.WEEK}_Rev1.zip",
             )
-            sources = (
-                BytesIO(self.base_zipfile),
-                BytesIO(self.followup_zipfile),
-            )
-            with self.connection.open_sftp() as sftp:
-                sftp.putfo(sources[0], targets[0])
+            # sources = (
+            #     BytesIO(self.base_zipfile),
+            #     BytesIO(self.followup_zipfile),
+            # )
+            # with self.connection.open_sftp() as sftp:
+            with open(targets[0], "wb") as fp:
+                fp.write(self.base_zipfile)
+                # sftp.putfo(sources[0], targets[0])
                 message = f"Successfully stored {targets[0]}."
                 self.alerts.append(dict(message=message, type="success"))
-                sftp.putfo(sources[1], targets[1])
+            with open(targets[1], "wb") as fp:
+                fp.write(self.followup_zipfile)
+                # sftp.putfo(sources[1], targets[1])
                 message = f"Successfully stored {targets[1]}."
                 self.alerts.append(dict(message=message, type="success"))
         except Exception as e:

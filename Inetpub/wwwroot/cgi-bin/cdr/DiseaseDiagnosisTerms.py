@@ -102,7 +102,7 @@ class Tree:
     """CDR Term document hierarchy for the report"""
 
     SEED = "malignant neoplasm"
-    CREATE = "CREATE TABLE #terms(id INTEGER, parent INTEGER)"
+    CREATE = "CREATE TEMP TABLE temp_terms(id INTEGER, parent INTEGER)"
     PARENT = "/Term/TermRelationship/ParentTerm/TermId/@cdr:ref"
     TERM_TYPE = "/Term/TermType/TermTypeName"
 
@@ -173,7 +173,7 @@ class Tree:
             self.control.cursor.execute(
                 "SELECT DISTINCT q.doc_id, q.value"
                 "           FROM query_term q"
-                "           JOIN #terms t"
+                "           JOIN temp_terms t"
                 "             ON t.id = q.doc_id"
                 "          WHERE q.path = '/Term/OtherName/OtherTermName'")
             for id, name in self.control.cursor.fetchall():
@@ -190,7 +190,7 @@ class Tree:
         """Initialize the temporary table with the tree's top node."""
 
         self.control.cursor.execute(
-            "INSERT INTO #terms"
+            "INSERT INTO temp_terms"
             "     SELECT doc_id, NULL"
             "       FROM query_term"
             "      WHERE path = '/Term/PreferredName'"
@@ -203,15 +203,15 @@ class Tree:
         args = self.PARENT, self.TERM_TYPE
         while self.control.cursor.rowcount:
             self.control.cursor.execute(
-                "INSERT INTO #terms"
+                "INSERT INTO temp_terms"
                 "     SELECT p.doc_id, p.int_val"
                 "       FROM query_term p"
-                "       JOIN #terms t"
+                "       JOIN temp_terms t"
                 "         ON t.id = p.int_val"
                 "      WHERE p.path = ?"
                 "        AND NOT EXISTS ("
                 "            SELECT *"
-                "              FROM #terms"
+                "              FROM temp_terms"
                 "              WHERE id = p.doc_id"
                 "                AND parent = p.int_val)"
                 "        AND p.doc_id NOT IN ("
@@ -226,7 +226,7 @@ class Tree:
 
         self.control.cursor.execute(
             "SELECT d.id, n.value, d.parent"
-            "  FROM #terms d"
+            "  FROM temp_terms d"
             "  JOIN query_term n"
             "    ON n.doc_id = d.id"
             " WHERE n.path = '/Term/PreferredName'")

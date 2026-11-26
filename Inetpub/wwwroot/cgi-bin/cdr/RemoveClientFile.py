@@ -3,10 +3,11 @@
 """Delete a file from the CDR client set.
 """
 
+from os import environ
 from cdrcgi import Controller
 from functools import cached_property
 from pathlib import Path
-from cdr import run_command
+from cdr import run_command, BASEDIR, FIX_PERMISSIONS
 
 
 class Control(Controller):
@@ -72,7 +73,7 @@ class Control(Controller):
             if "/.." in str(path) or "\\.." in str(path):
                 self.logger.warning("suspected hacking with path %s", path)
                 self.bail()
-            run_command(f"fix-permissions.cmd {self.client_files}")
+            run_command(f"{FIX_PERMISSIONS} {self.client_files}")
             try:
                 path.unlink(missing_ok=True)
             except Exception as e:
@@ -99,7 +100,8 @@ class Control(Controller):
             string to append to the processing log display
         """
 
-        cmd = r"python d:\cdr\build\RefreshManifest.py"
+        environ["USERNAME"] = self.session.user_name
+        cmd = f"python {BASEDIR}/Build/RefreshManifest.py"
         result = run_command(cmd, merge_output=True)
         if result.returncode:
             output = result.stdout

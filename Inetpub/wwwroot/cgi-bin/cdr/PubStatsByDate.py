@@ -142,7 +142,7 @@ class Control(Controller):
 
         query = self.Query("doc_type t", "t.name", "COUNT(*)")
         query.join("all_docs d", "d.doc_type = t.id")
-        query.join("##ganzneu n", "n.doc_id = d.id")
+        query.join("temp_ganzneu n", "n.doc_id = d.id")
         if self.doctype:
             query.where(query.Condition("t.name", self.doctype, "IN"))
         query.group("t.name")
@@ -155,7 +155,7 @@ class Control(Controller):
 
         query = self.Query("doc_type t", "t.name", "COUNT(*)")
         query.join("all_docs d", "d.doc_type = t.id")
-        query.join("##removed r", "r.doc_id = d.id")
+        query.join("temp_removed r", "r.doc_id = d.id")
         query.where(query.Condition("r.started", self.start, ">="))
         if self.doctype:
             query.where(query.Condition("t.name", self.doctype, "IN"))
@@ -170,7 +170,7 @@ class Control(Controller):
 
         query = self.Query("doc_type t", "t.name", "COUNT(*)")
         query.join("all_docs d", "d.doc_type = t.id")
-        query.join("##phoenix p", "p.doc_id = d.id")
+        query.join("temp_phoenix p", "p.doc_id = d.id")
         query.where(query.Condition("p.started", self.start, ">="))
         query.where(query.Condition("p.started", self.end, "<="))
         if self.doctype:
@@ -237,10 +237,10 @@ class Control(Controller):
             self._updated = {}
             for row in query.execute(self.cursor).fetchall():
                 self._updated[row.name] = [0, row.n]
-            new = self.Query("##ganzneu", "doc_id")
+            new = self.Query("temp_ganzneu", "doc_id")
             new.where(new.Condition("started", self.start, ">="))
             new.where(new.Condition("started", self.end, "<="))
-            renewed = self.Query("##phoenix", "doc_id")
+            renewed = self.Query("temp_phoenix", "doc_id")
             renewed.where(renewed.Condition("started", self.start, ">="))
             renewed.where(renewed.Condition("started", self.end, "<="))
             query.where(query.Condition("a.id", new, "NOT IN"))
@@ -263,9 +263,9 @@ class Control(Controller):
         query.where("p.status = 'Success'")
         query.where("d.removed = 'Y'")
         query.group("d.doc_id")
-        query.into("##removed")
+        query.into("temp_removed", temp=True)
         query.execute(self.cursor)
-        self.logger.info("##removed: %s", query)
+        self.logger.info("removed: %s", query)
         self.conn.commit()
 
     def __create_temporary_prevpub_table(self):
@@ -276,14 +276,14 @@ class Control(Controller):
         query.where(query.Condition("p.started", self.start, "<"))
         query.where("p.pub_subset LIKE 'Push_%'")
         query.where("p.status = 'Success'")
-        query.into("##prevpub")
+        query.into("temp_prevpub", temp=True)
         query.execute(self.cursor)
         self.conn.commit()
 
     def __create_temporary_ganzneu_table(self):
         """Find documents first published during our date range."""
 
-        subquery = self.Query("##prevpub", "doc_id")
+        subquery = self.Query("temp_prevpub", "doc_id")
         fields = "d.doc_id", "MIN(p.started) AS started"
         query = self.Query("pub_proc_doc d", *fields)
         query.join("pub_proc p", "p.id = d.pub_proc")
@@ -293,7 +293,7 @@ class Control(Controller):
         query.where("p.status = 'Success'")
         query.where(query.Condition("d.doc_id", subquery, "NOT IN"))
         query.group("d.doc_id")
-        query.into("##ganzneu")
+        query.into("temp_ganzneu", temp=True)
         query.execute(self.cursor)
         self.conn.commit()
 
@@ -303,13 +303,13 @@ class Control(Controller):
         fields = "d.doc_id", "MIN(p.started) AS started"
         query = self.Query("pub_proc_doc d", *fields)
         query.join("pub_proc p", "p.id = d.pub_proc")
-        query.join("##removed r", "r.doc_id = d.doc_id")
+        query.join("temp_removed r", "r.doc_id = d.doc_id")
         query.where("p.started > r.started")
         query.where("p.pub_subset LIKE 'Push_%'")
         query.where("p.status = 'Success'")
         query.where("d.removed = 'N'")
         query.group("d.doc_id")
-        query.into("##phoenix")
+        query.into("temp_phoenix", temp=True)
         query.execute(self.cursor)
         self.conn.commit()
 

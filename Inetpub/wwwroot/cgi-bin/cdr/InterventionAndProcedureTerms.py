@@ -16,8 +16,8 @@ class Control(Controller):
     INCLUDE = "Include display of alternate term names"
     EXCLUDE = "Exclude display of alternate term names"
     OPTIONS = ((INCLUDE, "True", True), (EXCLUDE, "False", False))
-    CREATE_IP = "CREATE TABLE #ip (sid INT, pid INT)"
-    CREATE_TERMS = "CREATE TABLE #terms (sid INT, tid INT, name NVARCHAR(MAX))"
+    CREATE_IP = "CREATE TEMP TABLE temp_ip (sid INT, pid INT)"
+    CREATE_TERMS = "CREATE TEMP TABLE temp_terms (sid INT, tid INT, name TEXT)"
     PARENT_PATH = "/Term/TermRelationship/ParentTerm/TermId/@cdr:ref"
     CSS = (
         "ul.t { padding-left: 0; }",
@@ -114,21 +114,22 @@ class Control(Controller):
         query = self.Query("query_term", "doc_id", "0").unique()
         query.where("path = '/Term/PreferredName'")
         query.where("value = 'Intervention or procedure'")
-        self.cursor.execute(f"INSERT INTO #ip (sid, pid) {query}")
+        self.cursor.execute(f"INSERT INTO temp_ip (sid, pid) {query}")
         query = self.Query("query_term p", "p.doc_id", "p.int_val")
         query.join("active_doc d", "d.id = p.doc_id")
-        query.join("#ip i", "i.sid = p.int_val")
-        query.where("p.doc_id NOT IN (SELECT sid from #ip)")
+        query.join("temp_ip i", "i.sid = p.int_val")
+        query.where("p.doc_id NOT IN (SELECT sid from temp_ip)")
         query.where(f"p.path = '{self.PARENT_PATH}'")
         while self.cursor.rowcount:
             self.conn.commit()
-            self.cursor.execute(f"INSERT INTO #ip (sid, pid) {query}")
+            self.cursor.execute(f"INSERT INTO temp_ip (sid, pid) {query}")
 
     def __collect_terms(self):
         """Create the `Term` objects and return the top of the tree."""
 
         # Start by collecting the terms which are semantic types.
-        query = self.Query("#ip i", "i.sid", "i.pid", "n.value").order("i.pid")
+        query = self.Query("temp_ip i", "i.sid", "i.pid", "n.value")
+        query.order("i.pid")
         query.join("query_term n", "n.doc_id = i.sid")
         query.where("n.path = '/Term/PreferredName'")
         for row in query.execute(self.cursor).fetchall():
@@ -148,21 +149,21 @@ class Control(Controller):
                 self.terms[pid].children.add(term.id)
 
         # Pull in the terms whose semantic types we have collected.
-        query = self.Query("#ip i", "i.sid", "t.doc_id", "n.value")
+        query = self.Query("temp_ip i", "i.sid", "t.doc_id", "n.value")
         query.join("query_term t", "t.int_val = i.sid")
         query.join("query_term n", "n.doc_id = t.doc_id")
         query.join("active_doc d", "d.id = t.doc_id")
         query.where("t.path = '/Term/SemanticType/@cdr:ref'")
         query.where("n.path = '/Term/PreferredName'")
-        self.cursor.execute(f"INSERT INTO #terms (sid, tid, name) {query}")
+        self.cursor.execute(f"INSERT INTO temp_terms (sid, tid, name) {query}")
         self.conn.commit()
-        query = self.Query("#terms", "tid", "name")
+        query = self.Query("temp_terms", "tid", "name")
         for row in query.execute(self.cursor).fetchall():
             if row.tid not in self.terms:
                 self.terms[row.tid] = Term(self, row.tid, row.name)
 
         # Finish connecting the parents and children.
-        query = self.Query("#terms t", "t.tid", "p.int_val AS pid")
+        query = self.Query("temp_terms t", "t.tid", "p.int_val AS pid")
         query.join("query_term p", "p.doc_id = t.tid")
         query.join("active_doc d", "d.id = p.int_val")
         query.where(f"p.path = '{self.PARENT_PATH}'")
@@ -174,7 +175,7 @@ class Control(Controller):
         # Finally, collect the term name aliases.
         if self.flavor == "long":
             query = self.Query("query_term o", "o.doc_id", "o.value AS name")
-            query.join("#terms t", "t.tid = o.doc_id")
+            query.join("temp_terms t", "t.tid = o.doc_id")
             query.where("o.path = '/Term/OtherName/OtherTermName'")
             for row in query.execute(self.cursor).fetchall():
                 self.terms[row.doc_id].aliases.add(row.name)

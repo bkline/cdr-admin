@@ -352,7 +352,7 @@ class Control(Controller):
         # Add some extra styling and scripting.
         opts = dict(href="/stylesheets/QCReport.css", rel="stylesheet")
         page.head.append(page.B.LINK(**opts))
-        page.head.append(page.B.SCRIPT(src="/js/QCReport.js"))
+        page.head.append(page.B.SCRIPT(src="/js/QcReport.js"))
         if self.fields.getvalue("accordions"):
             page.add_css("#submit-button-submit { margin-top: 2.5rem; }")
 
@@ -608,7 +608,7 @@ class Control(Controller):
     def parameter_set_id(self):
         """Primary key for the row in the url_parm_set table."""
 
-        query = "INSERT INTO url_parm_set (longURL) VALUES (?)"
+        query = """INSERT INTO url_parm_set ("longURL") VALUES (?)"""
         self.logger.info("dumping")
         parms = dumps(sorted(self.parameters))
         self.logger.info("dumped")
@@ -680,12 +680,12 @@ class Control(Controller):
         if self.doctype == "GlossaryTermConcept":
             query.join("query_term q", "q.doc_id = d.id")
             query.where(f"q.path LIKE '{self.GTC_DEFINITION_PATHS}'")
-            query.where(query.Condition("q.value", fragment, "LIKE"))
+            query.where(query.Condition("q.value", fragment, "ILIKE"))
         elif self.doctype:
             query.join("doc_type t", "t.id = d.doc_type")
             query.where(query.Condition("t.name", self.doctype))
         if self.doctype != "GlossaryTermConcept":
-            query.where(query.Condition("d.title", fragment, "LIKE"))
+            query.where(query.Condition("d.title", fragment, "ILIKE"))
         query.log()
         return query.execute(self.cursor).fetchall()
 

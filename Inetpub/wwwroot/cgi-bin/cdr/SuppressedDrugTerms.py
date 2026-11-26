@@ -26,6 +26,7 @@ class Control(Controller):
 
         # Remove a term from the list of suppressed terms.
         if self.id:
+            self.logger.info("unsuppressing %s", self.id)
             try:
                 self.cursor.execute(self.DELETE, (self.id,))
                 self.conn.commit()
@@ -34,12 +35,14 @@ class Control(Controller):
                     "terms."
                 )
                 self.alerts.append(dict(message=message, type="success"))
+                self.logger.info("unsuppress complete")
             except Exception as e:
                 self.logger.exception("removing %s", self.id)
                 message = f"Failure unsuppressing CDR{self.id}: {e}"
                 self.alerts.append(dict(message=message, type="error"))
 
         # Show the suppressed terms.
+        self.logger.info("building form")
         fieldset = page.fieldset("Click term to unsuppress")
         page.form.append(fieldset)
         if not self.suppressed:
@@ -47,6 +50,7 @@ class Control(Controller):
         else:
             fieldset.append(page.B.UL(*self.suppressed))
         page.add_css("fieldset { width: 80%; }")
+        self.logger.info("form is ready")
 
     @cached_property
     def id(self):
@@ -57,6 +61,7 @@ class Control(Controller):
     def suppressed(self):
         """Sequence of list items containing links."""
 
+        self.logger.info("fetching suppressed items")
         fields = "n.doc_id", "n.value AS name", "c.value AS code"
         query = self.Query("query_term n", *fields)
         query.join(f"{self.SUPPRESSED} s", "s.id = n.doc_id")
@@ -68,11 +73,14 @@ class Control(Controller):
         B = self.HTMLPage.B
         rows = []
         codes = []
+        self.logger.info("query=%s", query)
         for row in query.execute(self.cursor).fetchall():
             rows.append(row)
             codes.append(row.code.strip())
+        self.logger.info("found %d suppressed items", len(codes))
         evs = EVS()
         concepts = evs.fetchmany(codes, include="minimal")
+        self.logger.info("fetched %d concepts from EVS", len(concepts))
         for row in rows:
             code = row.code.strip()
             if code in concepts:
@@ -83,6 +91,7 @@ class Control(Controller):
             url = f"{self.script}?{session}&id={row.doc_id}"
             display = f"CDR{row.doc_id}: {row.name} (EVS name: {name})"
             terms.append(B.LI(B.A(display, href=url)))
+        self.logger.info("returning list items for %d terms", len(terms))
         return terms
 
 

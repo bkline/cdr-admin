@@ -57,6 +57,7 @@ class Control(Controller):
             query.join("link_target ltg", "ltg.source_link_type = ltp.id")
             query.join("doc_type sdt", "sdt.id = xml.doc_type")
             query.join("doc_type tdt", "tdt.id = ltg.target_doc_type")
+            query.order("1", "2", "3", "4", "5")
             rows = query.execute(self.cursor).fetchall()
             self._rows = []
             for row in rows:

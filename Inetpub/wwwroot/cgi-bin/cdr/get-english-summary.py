@@ -63,6 +63,7 @@ class Control(Controller):
     )
     URL = "https://www.cancer.gov/espanol/tipos"
     TIERS = (
+        ("HOME", "Home"),
         ("PROD", "Production"),
         ("STAGE", "Stage"),
         ("QA", "QA"),
@@ -257,7 +258,7 @@ class Control(Controller):
     @cached_property
     def tier(self):
         """Tier from which the document's XML should come."""
-        return self.fields.getvalue("tier") or "PROD"
+        return self.fields.getvalue("tier") or "HOME"
 
     @cached_property
     def version(self):

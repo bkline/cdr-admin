@@ -1,11 +1,14 @@
 #!/usr/bin/env python
 
 """Remove sample data used by the automated tests of the audio scripts.
+
+This version works around the absense of the actual NCI S/FTP server.
 """
 
 from functools import cached_property
 from pathlib import Path
-from paramiko import AutoAddPolicy, RSAKey, SSHClient
+# from paramiko import AutoAddPolicy, RSAKey, SSHClient
+from cdr import run_command
 from cdrapi.docs import Doc
 from cdrapi.settings import Tier
 from cdrcgi import Controller, HTMLPage
@@ -26,6 +29,7 @@ class Control(Controller):
     SSH_KEY = r"\etc\cdroperator_rsa"
     CDRSTAGING = "/sftp/sftphome/cdrstaging"
     SFTP_DIR = f"{CDRSTAGING}/ciat/{TIER.name.lower()}/Audio"
+    SFTP_DIR = f"{TIER.basedir}/sftp_files/Audio"
     CDR_DIR = f"{TIER.basedir}/Audio_from_CIPSFTP"
     INSTRUCTIONS = (
         "This script cleans up any test data left by the audio testing "
@@ -77,7 +81,8 @@ class Control(Controller):
                 self.logger.info(message)
                 self.alerts.append(dict(message=message, type="success"))
             for archive in self.remote_archives:
-                self.connection.exec_command(f"rm {archive}")
+                # self.connection.exec_command(f"rm {archive}")
+                Path(archive).unlink()
                 message = f"Removed remote {archive}."
                 self.logger.info(message)
                 self.alerts.append(dict(message=message, type="success"))
@@ -172,11 +177,14 @@ class Control(Controller):
 
     @cached_property
     def remote_archives(self):
-        """All the test audio sets found on the s/FTP server."""
+        """All the test audio sets found on the s/FTP server.
+        Stubbed locally for now.
+        """
 
         command = f"ls {self.sftp_dir}/*/{self.WEEK}*"
-        _, stdout, _ = self.connection.exec_command(command)
-        return [archive.strip() for archive in stdout]
+        # _, stdout, _ = self.connection.exec_command(command)
+        stdout = run_command(command).stdout
+        return [archive.strip() for archive in stdout.splitlines()]
 
     @cached_property
     def same_window(self):
@@ -191,7 +199,7 @@ class Control(Controller):
     @cached_property
     def sftp_dir(self):
         """Directory on the s/FTP server where audio sets are put."""
-        return self.fields.getvalue("sftp-dir") or self.SFTP_DIR
+        return Path(self.fields.getvalue("sftp-dir") or self.SFTP_DIR)
 
 
 # Don't run script if loaded as a module.

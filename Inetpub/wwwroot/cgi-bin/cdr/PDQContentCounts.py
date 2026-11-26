@@ -25,7 +25,6 @@ class Control(Controller):
     ]
     CONCEPT_PATH = "/GlossaryTermName/GlossaryTermConcept/@cdr:ref"
     COLUMNS = "Documents", "Count"
-    URL = "https://cdr.cancer.gov/cgi-bin/cdr/PDQContentCounts.py?format=excel"
     INSTRUCTIONS = (
         "This report pulls together counts of published PDQ content "
         "of various types for inclusion in more widely disseminated "
@@ -70,16 +69,7 @@ class Control(Controller):
 
     @cached_property
     def rows(self):
-        """Get the data from the production server."""
-
-        # If this isn't the production server, hand off the work to it.
-        if self.session.tier.name != "PROD":
-            response = get(self.URL)
-            if not response.ok:
-                self.bail(f"Report failed: {response.reason}")
-            book = load_workbook(BytesIO(response.content))
-            rows = [row for row in book.active]
-            return [(row[0].value, row[1].value) for row in rows[3:]]
+        """Get the rows for the report."""
 
         # Start by counting the cancer information summaries.
         rows = []

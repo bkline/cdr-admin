@@ -198,6 +198,9 @@ class Control(cdrcgi.Controller):
         If the user only has one menu option, go there directly.
         """
 
+        warning = self.fields.getvalue("warning")
+        if warning:
+            page.add_alert(warning, type="warning")
         if len(page.user_menus) < 2:
             labels = [menu["label"] for menu in page.menus]
             menu = page.user_menus[0]

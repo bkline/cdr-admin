@@ -15,8 +15,6 @@ class Control(Controller):
     SUBTITLE = "CDR Settings"
     SAVE = "Save"
     DIRECTORY = cdr.ETC.replace("/", os.path.sep)
-    FIX_PERMISSIONS = f"{cdr.BASEDIR}/bin/fix-permissions.cmd"
-    FIX_PERMISSIONS = FIX_PERMISSIONS.replace("/", os.path.sep)
     FILES = "apphosts.rc", "env.rc", "dbports", "dbpw", "pw", "tier.rc"
 
     def populate_form(self, page):
@@ -62,7 +60,7 @@ class Control(Controller):
         if stripped and stripped != original:
             with open(self.filepath, "w", encoding="utf-8") as fp:
                 fp.write(self.content)
-            command = f"{self.FIX_PERMISSIONS} {self.filepath}"
+            command = f"{cdr.FIX_PERMISSIONS} {self.filepath}"
             result = cdr.run_command(command, merge_output=True)
             if result.returncode:
                 message = result.stdout or "Failure fixing permissions"

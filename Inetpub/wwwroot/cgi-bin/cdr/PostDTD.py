@@ -100,7 +100,7 @@ class Control(Controller):
         path = self.PATHS.get(self.fields.getvalue("flavor"))
         if not path:
             self.bail()
-        return path.replace("/", "\\")
+        return path
 
     @cached_property
     def same_window(self):

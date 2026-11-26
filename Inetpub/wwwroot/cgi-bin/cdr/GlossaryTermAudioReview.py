@@ -63,7 +63,7 @@ audio file sets at various stages of processing:
         review dispositions.
 """
 
-from cdr import run_command
+from cdr import run_command, FIX_PERMISSIONS
 from cdrcgi import Controller, Excel
 from cdrapi.settings import Tier
 from datetime import datetime
@@ -625,8 +625,8 @@ class AudioSet:
         self.cursor.execute(self.UPDATE, self.id)
         self.control.conn.commit()
         if self.rejects:
-            path = self.new_workbook.save(Control.REVDIR).replace("/", "\\")
-            process = run_command(f"fix-permissions {path}")
+            path = self.new_workbook.save(Control.REVDIR)
+            process = run_command(f"{FIX_PERMISSIONS} {path}")
             if process.stderr:
                 self.control.bail(f"Unable to fix permissions for {path}",
                                   extra=[process.stderr])

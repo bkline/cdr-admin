@@ -58,8 +58,8 @@ class Control(Controller):
         query = self.Query(f"{self.last_mod} m", *fields)
         query.order("m.doctype", "m.dt", "m.usr")
         query.join("usr u", "u.name = m.usr")
-        query.join("#last_pub p", "p.id = m.id")
-        query.outer("#last_unp n", "n.id = m.id")
+        query.join("last_pub p", "p.id = m.id")
+        query.outer("last_unp n", "n.id = m.id")
         query.where("p.dt < m.dt")
         doctype = None
         tables = []
@@ -83,7 +83,7 @@ class Control(Controller):
         """Create a temp table for the doc to be included on the report."""
 
         fields = "d.id", "a.dt", "t.name AS doctype", "u.name AS usr"
-        query = self.Query("all_docs d", *fields).into(self.last_mod)
+        query = self.Query("all_docs d", *fields).into(self.last_mod, True)
         query.join("doc_type t", "t.id = d.doc_type")
         query.join("doc_last_save s", "s.doc_id = d.id")
         query.join("audit_trail a", "a.document = d.id",
@@ -105,7 +105,7 @@ class Control(Controller):
         """Create a temp table showing the last publishable versions."""
 
         fields = "v.id", "MAX(v.dt) as dt"
-        query = self.Query("all_doc_versions v", *fields).into("#last_pub")
+        query = self.Query("all_doc_versions v", *fields).into("last_pub", True)
         query.join(f"{self.last_mod} m", "m.id = v.id")
         query.where("v.publishable = 'Y'")
         query.group("v.id")
@@ -116,7 +116,7 @@ class Control(Controller):
         """Create a temp table showing the last unpublishable versions."""
 
         fields = "v.id", "MAX(v.dt) as dt"
-        query = self.Query("all_doc_versions v", *fields).into("#last_unp")
+        query = self.Query("all_doc_versions v", *fields).into("last_unp", True)
         query.join(f"{self.last_mod} m", "m.id = v.id")
         query.where("v.publishable = 'N'")
         query.group("v.id")
@@ -155,7 +155,7 @@ class Control(Controller):
 
         if not hasattr(self, "_last_mod"):
             stamp = f"{self.started.second}_{self.started.microsecond}"
-            self._last_mod = f"##last_mod_{stamp}"
+            self._last_mod = f"last_mod_{stamp}"
             self.logger.info("using global temp table %s", self._last_mod)
         return self._last_mod
 

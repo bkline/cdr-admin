@@ -3,10 +3,11 @@
 """Post a new or modified CDR client file.
 """
 
-from cdrcgi import Controller
+from os import environ
 from functools import cached_property
 from pathlib import Path
-from cdr import run_command
+from cdr import run_command, BASEDIR
+from cdrcgi import Controller
 
 
 class Control(Controller):
@@ -17,7 +18,7 @@ class Control(Controller):
     INSTRUCTIONS = (
         "Select the file to be installed and then provide the path "
         "(including the filename), relative to {}, for the location where "
-        "the file is to be installed. For example, Macros\\cdr.xml, or "
+        "the file is to be installed. For example, Macros/cdr.xml, or "
         "(for a file to be installed directly in the root of the client "
         "files area) certificate.png."
     )
@@ -114,7 +115,8 @@ class Control(Controller):
                     message=f"Failure writing {path}: {e}",
                     type="error",
                 )]
-            run_command(f"fix-permissions.cmd {self.client_files}")
+            command = f"{BASEDIR}/Bin/fix-permissions {self.client_files}"
+            run_command(command)
             return self.__refresh_manifest(path)
             message = "\n\n".join([
                 f"Saved {path}.",
@@ -137,7 +139,8 @@ class Control(Controller):
             string to append to the processing log display
         """
 
-        cmd = r"python d:\cdr\build\RefreshManifest.py"
+        environ["USERNAME"] = self.session.user_name
+        cmd = f"python {BASEDIR}/Build/RefreshManifest.py"
         result = run_command(cmd, merge_output=True)
         if result.returncode:
             output = result.stdout

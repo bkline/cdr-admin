@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-"""Undo havoc wreaked by the Windows file permissions system.
+"""Make sure other accounts can write to our log files, etc.
 """
 
 from functools import cached_property
@@ -41,7 +41,7 @@ class Control(Controller):
     @cached_property
     def fix_permissions(self):
         """Location of the script we run."""
-        return Path(self.session.tier.basedir, "bin", "fix-permissions.cmd")
+        return Path(self.session.tier.basedir, "Bin", "fix-permissions")
 
 
 if __name__ == "__main__":

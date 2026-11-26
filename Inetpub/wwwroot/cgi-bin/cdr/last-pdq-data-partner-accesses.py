@@ -7,7 +7,7 @@ Run occasionally for Margaret.
 
 sids = {}
 users = {}
-for line in open("d:/cdr/sftp_log/cumulative.log"):
+for line in open("/usr/local/cdr/sftp_log/cumulative.log"):
     if "]: open" in line:
         words = line.split()
         when = " ".join(words[:2])

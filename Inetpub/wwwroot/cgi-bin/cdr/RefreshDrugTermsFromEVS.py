@@ -9,6 +9,7 @@ the EVS.
 from collections import defaultdict
 from datetime import datetime
 from functools import cached_property
+from cdr import BASEDIR
 from cdrapi.docs import Doc
 from cdrcgi import Controller, BasicWebPage
 from cdrcgi import FormFieldFactory as Factory
@@ -253,6 +254,10 @@ class Control(Controller):
     @cached_property
     def concepts(self):
         """Dictionary of EVS concepts, indexed by concept code."""
+
+        # Speed things up, as the EVS has gotten sluggish.
+        path = f"{BASEDIR}/Terminology/drug-concepts.json"
+        return self.evs.load_from_cache(path, self.logger)
 
         # Load concept values from JSON cache, if available.
         path = self.fields.getvalue("concepts")

@@ -11,10 +11,10 @@ from subprocess import run
 from sys import stdin, stdout
 from urllib.parse import unquote_plus
 from cdrapi.users import Session
+from cdr import DEFAULT_LOGDIR, FIX_PERMISSIONS
 
 FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
-LOGFILE = r"d:\cdr\log\install.log"
-FIX_PERMISSIONS = r"d:\cdr\bin\fix-permissions.cmd"
+LOGFILE = f"{DEFAULT_LOGDIR}/install.log"
 
 
 def bail(code, reason):

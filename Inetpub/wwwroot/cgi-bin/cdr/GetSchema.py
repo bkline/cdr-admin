@@ -68,7 +68,7 @@ class Control(Controller):
         if not hasattr(self, "_schemas"):
             query = self.Query("document d", "d.id", "d.title").order(2)
             query.join("doc_type t", "t.id = d.doc_type")
-            query.where("t.name = 'Schema'")
+            query.where("t.name = 'schema'")
 
             class Schema:
                 def __init__(self, row):

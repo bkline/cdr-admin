@@ -4,10 +4,11 @@
 """
 
 from functools import cached_property
+from os import environ
 from cdrcgi import Controller
 from cdrapi.docs import Doc
 from os.path import basename
-from cdr import run_command
+from cdr import run_command, BASEDIR
 
 
 class Control(Controller):
@@ -178,7 +179,7 @@ class Control(Controller):
             string to append to the processing log display
         """
 
-        cmd = r"python d:\cdr\build\CheckDtds.py"
+        cmd = f"python {BASEDIR}/Build/CheckDtds.py"
         result = run_command(cmd, merge_output=True)
         if result.returncode:
             raise Exception(f"DTD check failure: {result.stdout}")
@@ -192,7 +193,8 @@ class Control(Controller):
             string to append to the processing log display
         """
 
-        cmd = r"python d:\cdr\build\RefreshManifest.py"
+        environ["USERNAME"] = self.session.user.name
+        cmd = f"python {BASEDIR}/Build/RefreshManifest.py"
         result = run_command(cmd, merge_output=True)
         if result.returncode:
             output = result.stdout

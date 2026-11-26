@@ -11,13 +11,13 @@ class Control(Controller):
 
     SUBTITLE = "Current Sessions"
     FIELDS = (
-        "CONVERT(VARCHAR, s.initiated, 120) AS started",
+        "to_char(s.initiated, 'YYYY-MM-DD HH24:MI:SS') AS started",
         'u.fullname AS "user"',
         "u.name",
         "u.office",
         "u.email",
         "u.phone",
-        "CONVERT(VARCHAR, s.last_act, 120) AS last_activity"
+        "to_char(s.last_act, 'YYYY-MM-DD HH24:MI:SS') AS last_activity",
     )
 
     def populate_form(self, page):

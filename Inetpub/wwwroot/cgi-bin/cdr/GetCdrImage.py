@@ -114,7 +114,7 @@ if width:
         if width < iWidth:
             ratio = 1.0 * iHeight / iWidth
             height = int(round(width * ratio))
-            image = image.resize((width, height), Image.ANTIALIAS)
+            image = image.resize((width, height), Image.LANCZOS)
     except Exception as e:
         Controller.bail(f"Failure resizing {docId}: {e}")
 newImageFile = BytesIO()

@@ -3,9 +3,12 @@
 """View filter code or compare with another tier.
 """
 
+from cdr import BASEDIR
 from cdrapi.docs import Doc
 from cdrcgi import Controller
 from difflib import Differ
+from functools import cached_property
+from json import load
 from lxml import etree
 from requests import post
 
@@ -18,6 +21,7 @@ class Control(Controller):
     VIEW = "View"
     COMPARE = "Compare"
     FILTERS = "Filters"
+    PROD_FILTERS = f"{BASEDIR}/Filters/prod-filters.json"
     NORMALIZE_TOOLTIP = (
         "Not usually recommended, unless the formatting",
         "of one of the documents has been seriously mangled.",
@@ -94,67 +98,57 @@ class Control(Controller):
         """Natural tier against which to compare our filter."""
         return "DEV" if self.session.tier.name == "PROD" else "PROD"
 
-    @property
+    @cached_property
     def diff(self):
         """String for differences between two tiers, if requested."""
 
         if self.request != self.COMPARE:
             return None
-        if not hasattr(self, "_diff"):
-            host = "cdr.cancer.gov"
-            if self.tier != "PROD":
-                host = f"cdr-{self.tier.lower()}.cancer.gov"
-            url = f"https://{host}/cgi-bin/cdr/get-filter.py"
-            self.logger.info("url=%s", url)
-            parms = dict(title=self.doc.title)
-            response = post(url, data=parms, timeout=5)
-            if not response.ok:
-                self.bail(f"{self.doc.title} not found on {host}")
-            if self.normalize:
-                root = etree.fromstring(response.content)
-                other = etree.tostring(root, encoding="unicode")
-                mine = etree.tostring(self.doc.root, encoding="unicode")
-            else:
-                other = response.text
-                mine = self.doc.xml
-            filters = [other, mine]
-            tiers = [self.tier, self.session.tier.name]
-            if self.higher:
-                filters.reverse()
-                tiers.reverse()
-            for i in range(len(filters)):
-                filters[i] = filters[i].strip().replace("\r", "").splitlines()
-            differ = Differ()
-            B = self.HTMLPage.B
-            title = self.doc.title
-            pre = B.PRE(
-                B.SPAN(f"- {title} on {tiers[0]}\n", B.CLASS("del")),
-                B.SPAN(f"+ {title} on {tiers[1]}\n", B.CLASS("add")),
-                "\n"
-            )
-            self.logger.info("comparing %s with %s", *tiers)
-            for line in differ.compare(*filters):
-                if line[0] != "?":
-                    line += "\n"
-                if line[0] in self.CLASSES:
-                    pre.append(B.SPAN(line, B.CLASS(self.CLASSES[line[0]])))
-                elif self.full:
-                    pre.append(B.SPAN(line))
-            self._diff = pre
-        return self._diff
+        prod_filter = self.prod_filters.get(self.doc.title)
+        if not prod_filter:
+            self.bail(f"{self.doc.title} not found on {host}")
+        if self.normalize:
+            root = etree.fromstring(prod_filter.encode("utf-8"))
+            other = etree.tostring(root, encoding="unicode")
+            mine = etree.tostring(self.doc.root, encoding="unicode")
+        else:
+            other = prod_filter
+            mine = self.doc.xml
+        filters = [other, mine]
+        tiers = [self.tier, self.session.tier.name]
+        if self.higher:
+            filters.reverse()
+            tiers.reverse()
+        for i in range(len(filters)):
+            filters[i] = filters[i].strip().replace("\r", "").splitlines()
+        differ = Differ()
+        B = self.HTMLPage.B
+        title = self.doc.title
+        pre = B.PRE(
+            B.SPAN(f"- {title} on {tiers[0]}\n", B.CLASS("del")),
+            B.SPAN(f"+ {title} on {tiers[1]}\n", B.CLASS("add")),
+            "\n"
+        )
+        self.logger.info("comparing %s with %s", *tiers)
+        for line in differ.compare(*filters):
+            if line[0] != "?":
+                line += "\n"
+            if line[0] in self.CLASSES:
+                pre.append(B.SPAN(line, B.CLASS(self.CLASSES[line[0]])))
+            elif self.full:
+                pre.append(B.SPAN(line))
+        return pre
 
-    @property
+    @cached_property
     def doc(self):
         """`Doc` object for filter to display or compare."""
 
-        if not hasattr(self, "_doc"):
-            id = self.fields.getvalue(self.DOCID)
-            if not id:
-                self.bail()
-            self._doc = Doc(self.session, id=id)
-        return self._doc
+        id = self.fields.getvalue(self.DOCID)
+        if not id:
+            self.bail()
+        return Doc(self.session, id=id)
 
-    @property
+    @cached_property
     def full(self):
         """True if we should show all the lines in the diff output."""
         return True if "full" in self.options else False
@@ -162,29 +156,30 @@ class Control(Controller):
     @property
     def higher(self):
         """True if this tier is higher than the one we're comparing with."""
+        return False
 
-        tier = self.session.tier.name
-        return self.TIERS.index(tier) < self.TIERS.index(self.tier)
-
-    @property
+    @cached_property
     def method(self):
         """Override HTTP method."""
         return "get"
 
-    @property
+    @cached_property
     def normalize(self):
         """True if we should parse the documents before comparing them."""
         return True if "normalize" in self.options else False
 
-    @property
+    @cached_property
     def options(self):
         """Comparison options for the diff report."""
+        return self.fields.getlist("options")
 
-        if not hasattr(self, "_options"):
-            self._options = self.fields.getlist("options")
-        return self._options
+    @cached_property
+    def prod_filters(self):
+        """Cached filters from the production tier."""
+        with open(self.PROD_FILTERS) as fp:
+            return load(fp)
 
-    @property
+    @cached_property
     def subtitle(self):
         """String to be displayed directly under the main banner."""
         return f"{self.doc.title} ({self.doc.cdr_id})"

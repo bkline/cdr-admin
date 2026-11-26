@@ -66,7 +66,7 @@ class Control(Controller):
         if '#' in id:
             id = id.split('#')[0]
 
-        query = self.Query("url_parm_set", "longURL")
+        query = self.Query("url_parm_set", '"longURL"')
         query.where(query.Condition("id", id))
         rows = query.execute(self.cursor).fetchall()
         return dict(loads(rows[0].longURL))

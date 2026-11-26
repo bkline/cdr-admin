@@ -559,7 +559,7 @@ class Summary:
                     node = node.getparent()
                     if node is None:
                         section_title = self.NO_SECTION_TITLE
-            self.control.logger.info("section title=%s", section_title)
+            self.control.logger.debug("section title=%s", section_title)
             return section_title
 
         @cached_property

@@ -41,7 +41,7 @@ from os import environ
 from sys import path
 from cdrapi import db
 from cdrcgi import Controller
-from cdr import ordinal
+from cdr import ordinal, BASEDIR
 
 
 class Control(Controller):
@@ -59,12 +59,9 @@ class Control(Controller):
     JS = "/js/Scheduler.js"
     JOB_CLASS_ERROR = "Class name must be in the form module.ClassName"
     INSERT = "\n".join([
-        "SET NOCOUNT ON;",
-        "DECLARE @NEWID TABLE(id UNIQUEIDENTIFIER);",
         "INSERT INTO scheduled_job (name, enabled, job_class, opts, schedule)",
-        "OUTPUT INSERTED.id INTO @NEWID(id)",
         "VALUES (?, ?, ?, ?, ?)",
-        "SELECT id FROM @NEWID",
+        "RETURNING id",
     ])
     UPDATE = "\n".join([
         "UPDATE scheduled_job",
@@ -427,9 +424,10 @@ class Control(Controller):
         """How we find the jobs which are not ephemeral."""
 
         scheduled = "schedule IS NOT NULL AND schedule <> '{}'"
-        disabled = "enabled = 0"
+        disabled = "enabled = false"
         query = self.Query("scheduled_job", "*").order("name")
         query.where(f"{scheduled} OR {disabled}")
+        query.log()
         return query
 
     @cached_property
@@ -453,7 +451,8 @@ class Control(Controller):
         """Set of option names allowed for the job (None if unrestricted)."""
 
         if "scheduler" not in str(path).lower():
-            path.insert(1, environ.get("CDR_SCHEDULER", "d:/cdr/Scheduler"))
+            default = f"{BASEDIR}/Scheduler"
+            path.insert(1, environ.get("CDR_SCHEDULER", default))
         try:
             module_name, class_name = self.job_class.split(".", 1)
             module = import_module(f"jobs.{module_name}")

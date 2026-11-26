@@ -3,16 +3,17 @@
 # ----------------------------------------------------------------------
 # Sends back Excel workbook report to client.
 # ----------------------------------------------------------------------
+from cdr import BASEDIR
 from cdrcgi import Controller, FieldStorage
 from sys import stdout
 
 fields = FieldStorage()
-name = fields and fields.getvalue('name') or Controller.bail('Missing name')
+name = fields and fields.getvalue("name") or Controller.bail("Missing name")
 try:
-    with open('d:/cdr/Reports/%s' % name, 'rb') as fp:
+    with open(f"{BASEDIR}/reports/{name}", "rb") as fp:
         book = fp.read()
 except Exception:
-    Controller.bail('Report %s not found' % name)
+    Controller.bail(f"Report {name} not found")
 
 stdout.buffer.write(f"""\
 Content-type: application/vnd.ms-excel

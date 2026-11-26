@@ -6,7 +6,8 @@
 from argparse import ArgumentParser
 from datetime import datetime
 from functools import cached_property
-from json import loads
+from json import loads, dumps
+from html import escape as html_escape
 from re import search
 from sys import stderr
 from cdrcgi import Controller
@@ -30,6 +31,7 @@ class Control(Controller):
     """Access to the database and page-building facilities."""
 
     LOGNAME = "PublishPreview"
+    HAVE_CMS = False
 
     def show_form(self):
         """Bypass the form, which isn't used by this script."""
@@ -153,6 +155,8 @@ class Control(Controller):
     def preserve_links(self):
         """If False (the default), we modify links to work on this server."""
 
+        if not self.HAVE_CMS:
+            return True
         if self.opts is None:
             return self.fields.getvalue("OrigLinks")
         return self.opts.preserve_links
@@ -212,9 +216,12 @@ class Summary:
 
     @cached_property
     def cms_doc(self):
-        """Page returned by the Drupal server."""
+        """Page returned by the Drupal server.
 
-        parser = etree.HTMLParser()
+        Right now the derived classes override this, because we
+        currently have no access to the CMS.
+        """
+
         nid = None
         espanol = ""
         if self.values.get("language") == "es":
@@ -376,6 +383,8 @@ class Summary:
         args = self.doc.session, self.doc.id, xsl, root
         values = self.ASSEMBLE(*args)
         values["cdr_id"] = -values["cdr_id"]
+        # with open("/tmp/pp.json", "a", encoding="utf-8") as fp:
+        #     fp.write(dumps(values, indent=2))
         self.control.show_progress("filtered document...")
         return values
 
@@ -399,11 +408,166 @@ class CIS(Summary):
     CMS_FILTER = "Cancer Information Summary for Drupal CMS"
     ASSEMBLE = cdrpub.Control.assemble_values_for_cis
 
+    @cached_property
+    def cms_doc(self):
+        """Stub for page returned by the Drupal CMS."""
+
+        parser = etree.HTMLParser()
+        title = self.values["title"]
+        browser_title = self.values["browser_title"]
+        sections = ['<div class="accordion">']
+        for values in self.values["sections"]:
+            section_title = html_escape(values["title"])
+            section_html = values["html"]
+            sections.append(f"<h2>{section_title}</h2>\n{section_html}")
+        sections = "\n".join(sections)
+        body = f"""<div class="accordion">\n{sections}</div>"""
+        return etree.fromstring(f"""\
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta content="IE=edge" http-equiv="X-UA-Compatible">
+    <link href="/favicon.ico" rel="icon">
+    <script src="/uswds/js/uswds-init.min.js"></script>
+    <link href="/uswds/css/uswds.min.css" rel="stylesheet">
+    <title>{browser_title} - NCI</title>
+    <style>
+@media (min-width:30em){{ .usa-form {{ max-width: none; }}}}
+.usa-fieldset {{ margin-bottom: 2rem; }}
+.usa-label {{ font-weight: bold; max-width: none; }}
+.usa-form .usa-input--xl,
+.usa-form .usa-input-group--xl {{ max-width: none; }}
+.usa-legend {{ font-size: 1.3em; font-weight: bold; }}
+.usa-legend {{ max-width: none; }}
+.usa-file-input {{ max-width: none; }}
+.date-range-fields > div {{ display: inline-block; }}
+body.report h1 {{ margin-bottom: 3rem; }}
+#report-form > h1 {{ margin-top: 0; }}
+table.usa-table {{ margin-bottom: 3rem; }}
+.report-footer {{
+  font-style: italic; font-size: .9em; text-align: center;
+}}
+.report-footer #elapsed {{ color: green; }}
+.hidden {{ display: none; }}
+.nowrap {{ white-space: nowrap; }}
+.usa-table td.text-bold {{ font-weight: bold; }}
+.report .usa-table {{ width: 100%; }}
+.report .usa-table td {{ word-wrap: break-word; }}
+.break-all, .break-all * {{ word-break: break-all; }}
+.usa-form a:visited {{ color: #005ea2; }}
+.error {{ color: red; font-weight: bold; }}
+.usa-menu-btn {{ margin-left: 1rem; }}
+.cgdpl .two-columns {{ margin-bottom: 1em; }}
+.cgdpl .two-columns.brand-fda {{
+  clear: both;
+  overflow: hidden;
+  width: 60%;
+}}
+.cgdpl .two-columns div {{
+  float: left;
+  width: 40%;
+}}
+.cgdpl .brand-fda .column1 {{
+  font-weight: 700;
+  padding-right: 4%;
+}}
+.cgdpl .two-columns .column2 {{
+  padding-right: 0;
+}}
+[templatename="pdqSnMediaAudioPlayer"] {{ font-weight: bold; display: inline; }}
+    </style>
+  </head>
+  <body class="has-translated-content">
+    <main id="main-content" class="usa-section">
+      <div class="grid-container cgdpl">
+        <h1>{title}</h1>
+        <div>On This Page ...</div>
+        {body}
+      </div>
+    </main>
+  </body>
+</html>""", parser=parser)
+
 
 class DIS(Summary):
     VENDOR_FILTERS = "set:Vendor DrugInfoSummary Set"
     CMS_FILTER = "Drug Information Summary for Drupal CMS"
     ASSEMBLE = cdrpub.Control.assemble_values_for_dis
+
+    @cached_property
+    def cms_doc(self):
+        """Page returned by the Drupal server."""
+
+        # Stub this out for now, as we currently have no access to the CMS.
+        # with open("/tmp/pp-values", "a", encoding="utf-8") as fp:
+        #     fp.write(dumps(self.values, indent=2))
+        parser = etree.HTMLParser()
+        title = self.values["title"]
+        body = self.values["body"].replace("Placeholder slot", "Pronunciation")
+        return etree.fromstring(f"""\
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta content="IE=edge" http-equiv="X-UA-Compatible">
+    <link href="/favicon.ico" rel="icon">
+    <script src="/uswds/js/uswds-init.min.js"></script>
+    <link href="/uswds/css/uswds.min.css" rel="stylesheet">
+    <title>{title} - NCI</title>
+    <style>
+@media (min-width:30em){{ .usa-form {{ max-width: none; }}}}
+.usa-fieldset {{ margin-bottom: 2rem; }}
+.usa-label {{ font-weight: bold; max-width: none; }}
+.usa-form .usa-input--xl,
+.usa-form .usa-input-group--xl {{ max-width: none; }}
+.usa-legend {{ font-size: 1.3em; font-weight: bold; }}
+.usa-legend {{ max-width: none; }}
+.usa-file-input {{ max-width: none; }}
+.date-range-fields > div {{ display: inline-block; }}
+body.report h1 {{ margin-bottom: 3rem; }}
+#report-form > h1 {{ margin-top: 0; }}
+table.usa-table {{ margin-bottom: 3rem; }}
+.report-footer {{
+  font-style: italic; font-size: .9em; text-align: center;
+}}
+.report-footer #elapsed {{ color: green; }}
+.hidden {{ display: none; }}
+.nowrap {{ white-space: nowrap; }}
+.usa-table td.text-bold {{ font-weight: bold; }}
+.report .usa-table {{ width: 100%; }}
+.report .usa-table td {{ word-wrap: break-word; }}
+.break-all, .break-all * {{ word-break: break-all; }}
+.usa-form a:visited {{ color: #005ea2; }}
+.error {{ color: red; font-weight: bold; }}
+.usa-menu-btn {{ margin-left: 1rem; }}
+.cgdpl .two-columns {{ margin-bottom: 1em; }}
+.cgdpl .two-columns.brand-fda {{
+  clear: both;
+  overflow: hidden;
+  width: 60%;
+}}
+.cgdpl .two-columns div {{
+  float: left;
+  width: 40%;
+}}
+.cgdpl .brand-fda .column1 {{
+  font-weight: 700;
+  padding-right: 4%;
+}}
+.cgdpl .two-columns .column2 {{
+  padding-right: 0;
+}}
+[templatename="pdqSnMediaAudioPlayer"] {{ font-weight: bold; display: inline; }}
+    </style>
+  </head>
+  <body class="has-translated-content">
+    <main id="main-content" class="usa-section">
+      <div class="grid-container cgdpl">
+        <h1>{title}</h1>
+        {body}
+      </div>
+    </main>
+  </body>
+</html>""", parser=parser)
 
 
 class GTN:

@@ -10,7 +10,7 @@ from functools import cached_property
 from sys import platform
 from cdrcgi import Controller, Excel
 from cdrapi.docs import Doc
-from cdr import run_command
+from cdr import run_command, BASEDIR
 
 
 class Control(Controller):
@@ -159,10 +159,13 @@ class Control(Controller):
             if platform == "win32":
                 path = path.replace("/", "\\")
                 process = run_command(f"fix-permissions.cmd {path}")
-                if process.stderr:
-                    message = f"Failure settings permissions for {path}"
-                    self.bail(message, extra=[process.stderr])
-            return f"/cdrReports/{self.book.filename}"
+            else:
+                command = f"{BASEDIR}/Bin/fix-permissions {path}"
+                process = run_command(command)
+            if process.stderr:
+                message = f"Failure settings permissions for {path}"
+                self.bail(message, extra=[process.stderr])
+            return f"/CdrReports/{self.book.filename}"
         return None
 
     @cached_property

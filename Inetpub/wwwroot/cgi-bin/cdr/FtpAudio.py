@@ -1,13 +1,10 @@
 #!/usr/bin/env python
 
 """Pull audio files from the s/FTP server to the CDR server.
-
-For now we are stubbing out the s/FTP server.
 """
 
 from glob import glob
 import os
-import pathlib
 import re
 import paramiko
 from cdrcgi import Controller
@@ -27,11 +24,9 @@ class Control(Controller):
     USER = "cdroperator"
     WEEK = r"^Week_\d{4}_\d\d(_Rev\d)?"
     FILE = r"\d+_e[ns]\d*"
-    SSH_KEY = r"\etc\cdroperator_rsa"
+    SSH_KEY = f"{TIER.basedir}/etc/cdroperator_rsa"
     CDRSTAGING = "/sftp/sftphome/cdrstaging"
     AUDIO_DIR = f"{CDRSTAGING}/ciat/{TIER.name.lower()}/Audio"
-    SOURCE_DIR = f"{AUDIO_DIR}/Term_Audio"
-    AUDIO_DIR = f"{TIER.basedir}/sftp_files/Audio"
     SOURCE_DIR = f"{AUDIO_DIR}/Term_Audio"
     TARGET_DIR = f"{TIER.basedir}/Audio_from_CIPSFTP"
     TRANSFERRED_DIR = f"{AUDIO_DIR}/Audio_Transferred"
@@ -133,10 +128,8 @@ class Control(Controller):
 
         if retrieve:
             try:
-                # with self.connection.open_sftp() as sftp:
-                #     sftp.get(source, target)
-                file_bytes = pathlib.Path(source).read_bytes()
-                pathlib.Path(target).write_bytes(file_bytes)
+                with self.connection.open_sftp() as sftp:
+                    sftp.get(source, target)
             except Exception as e:
                 self.logger.exception("Retrieving %s", source)
                 line = f"Failed retrieval of {name}: {e}"
@@ -178,25 +171,21 @@ class Control(Controller):
             program = "cp"
 
             # Check if target file already exists. Move to backup location
-            # ls_cmd = f"ls {target}"
-            # stdin, stdout, stderr = self.connection.exec_command(ls_cmd)
-            # ls_error = stderr.readlines()
+            ls_cmd = f"ls {target}"
+            stdin, stdout, stderr = self.connection.exec_command(ls_cmd)
+            ls_error = stderr.readlines()
 
             mode_flag = "T" if self.test else "L"
 
             # File already exists if ls command succeeds
-            # if not ls_error:
-            target_path = pathlib.Path(target)
-            if target_path.exists():
-                # filename = target.split('/')[-1]
-                filename = target_path.name
+            if not ls_error:
+                filename = target.split('/')[-1]
                 self.logger.info(f"Found existing file {filename}")
                 backup = f"{target}-{mode_flag}-{self.stamp}"
                 self.logger.info(f"Create backup file {backup.split('/')[-1]}")
                 cmd = f"mv {target} {backup}"
-                # stdin, stdout, stderr = self.connection.exec_command(cmd)
-                process = run_command(cmd)
-                errors = process.stderr.splitlines()
+                stdin, stdout, stderr = self.connection.exec_command(cmd)
+                errors = stderr.readlines()
                 if errors:
                     lines.append(f"Errors moving existing file {target}")
                     self.logger.info(errors)
@@ -206,9 +195,8 @@ class Control(Controller):
 
             cmd = f"{program} {source} {target}"
 
-            # stdin, stdout, stderr = self.connection.exec_command(cmd)
-            process = run_command(cmd)
-            errors = process.stderr.splitlines()
+            stdin, stdout, stderr = self.connection.exec_command(cmd)
+            errors = stderr.readlines()
             if errors:
                 if self.test:
                     lines.append(f"Errors copying {name} to {target}")
@@ -238,11 +226,9 @@ class Control(Controller):
         """
 
         zip_path = f"{self.source_dir}/{filename}"
-        # with self.connection.open_sftp() as sftp:
-        #     with sftp.open(zip_path, bufsize=self.BUFSIZE) as fp:
-        #         zipfile = ZipFile(BytesIO(fp.read()))
-        with open(zip_path, "rb") as fp:
-            zipfile = ZipFile(BytesIO(fp.read()))
+        with self.connection.open_sftp() as sftp:
+            with sftp.open(zip_path, bufsize=self.BUFSIZE) as fp:
+                zipfile = ZipFile(BytesIO(fp.read()))
         self.logger.info("Verifying MP3 paths in %s", zip_path)
         mp3_paths = set()
         col_paths = set()
@@ -254,7 +240,6 @@ class Control(Controller):
                     mp3_paths.add(name)
                 elif normalized.endswith(".xlsx"):
                     opts = dict(read_only=True, data_only=True)
-                    self.logger.info("checking %s", name)
                     book = load_workbook(BytesIO(zipfile.read(name)), **opts)
                     sheet = book.active
                     headers = True
@@ -330,10 +315,9 @@ class Control(Controller):
         if not hasattr(self, "_names"):
             command = f"ls {self.SOURCE_DIR}/*"
             self.logger.info("Running %s", command)
-            # stdin, stdout, stderr = self.connection.exec_command(command)
-            process = run_command(command)
+            stdin, stdout, stderr = self.connection.exec_command(command)
             self._names = []
-            for name in process.stdout.splitlines():
+            for name in stdout.readlines():
                 self._names.append(name.split("/")[-1].strip())
         return self._names
 

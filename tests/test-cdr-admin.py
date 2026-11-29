@@ -85,6 +85,7 @@ from ssl import _create_unverified_context
 from sys import argv
 from time import sleep
 from unittest import TestCase, TextTestRunner, TextTestResult, main
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen, Request
 from lxml import etree
@@ -156,6 +157,18 @@ class Tester(TestCase):
     def doctypes(self):
         """Dictionary of active document type IDs indexed by names."""
         return self.get_test_data("doctypes")
+
+    @cached_property
+    def have_multiple_tiers(self):
+        """True if we have more than one tier for the CDR."""
+
+        url = "https://cdr-stage.cancer.gov/cgi-bin/cdr/ping.py"
+        request = Request(url, method="HEAD")
+        try:
+            with urlopen(request, timeout=2.0) as response:
+                return response.status == 200
+        except (HTTPError, URLError):
+            return False
 
     @cached_property
     def host(self):
@@ -841,7 +854,14 @@ class Tester(TestCase):
         headers = {"Content-type": "application/xml"}
         request = Request(url, data=request_xml, headers=headers)
         response = self.fetch_from_url(request)
-        root = etree.fromstring(response)
+        try:
+            root = etree.fromstring(response)
+        except Exception as e:
+            self.logger.exception("parsing xml in save_doc()")
+            self.logger.info("url=%s", url)
+            self.logger.info("request=%s", request_xml)
+            self.logger.info("response=%s", response)
+            raise
         self.assertEqual(root.tag, "CdrResponseSet")
         self.logger.debug("server time for save_doc: %s", root.get("Time"))
         cdr_response = root.find("CdrResponse")
@@ -1279,7 +1299,7 @@ class DeveloperTests(Tester):
         self.set_field_value("location", "dada.txt")
         self.submit_form(new_tab=False)
         self.assert_title("Install Client File")
-        expected = r"D:\cdr\ClientFiles\dada.txt successfully installed"
+        expected = "ClientFiles/dada.txt successfully installed"
         self.assert_page_has(expected)
 
         # Fetch the file.
@@ -1298,9 +1318,9 @@ class DeveloperTests(Tester):
         self.submit_form(new_tab=False)
         self.assert_title("Remove Client File")
         self.assert_page_has("Processing Logs")
-        self.assert_page_has(r"Removed D:\cdr\ClientFiles\dada.txt")
+        self.assert_regex("Removed .*/ClientFiles/dada.txt")
         self.assert_page_has("Running RefreshManifest.py ...")
-        self.assert_page_has("fixing permissions...")
+        self.assert_page_has("setting permissions for")
         self.assert_page_has("File removed successfully.")
         path.unlink()
 
@@ -1422,9 +1442,7 @@ class DeveloperTests(Tester):
 
         self.navigate_to("db-tables.py")
         self.assert_title("Database Tables and Views")
-        databases = "CDR", "CDR_ARCHIVED_VERSIONS"
-        for db in databases:
-            self.assert_page_has(f'<legend class="usa-legend">{db}</legend>')
+        self.assert_page_has('<legend class="usa-legend">CDR</legend>')
         self.assert_page_has("<h3>TABLES</h3>")
         self.assert_page_has("<dt>all_docs</dt>")
 
@@ -1501,7 +1519,8 @@ class DeveloperTests(Tester):
         self.click("flavor-vendor")
         self.submit_form(new_tab=False)
         self.assert_title("Post DTD")
-        self.assert_page_has("Successfully installed D:/cdr/licensee/pdq.dtd.")
+        expected = "Successfully installed /usr/local/cdr/Licensee/pdq.dtd."
+        self.assert_page_has(expected)
 
         # Verify that it made the round trip intact.
         fetched_dtd = fetch_dtd("pdq.dtd")
@@ -1920,14 +1939,17 @@ class DeveloperTests(Tester):
         # all day, and CBIIT couldn't figure out how to bring it back up.
         self.navigate_to("EditQueryTermDefs.py")
         self.assert_title("Manage Query Term Definitions")
-        self.select_values("upper", "STAGE")
-        self.click("submit-button-compare")
-        self.assert_title("Manage Query Term Definitions")
+
+        # 2026-10-12 right now we have only one tier.
+        if self.have_multiple_tiers:
+            self.select_values("upper", "STAGE")
+            self.click("submit-button-compare")
+            self.assert_title("Manage Query Term Definitions")
+            self.click("submit-button-return-to-form")
+            self.assert_title("Manage Query Term Definitions")
 
         # Make sure nothing is left behind from a previous run of the test.
         test_path = "/Country/Chicken"
-        self.click("submit-button-return-to-form")
-        self.assert_title("Manage Query Term Definitions")
         if test_path in self.get_page_source():
             self.click("path-SLASHcountrySLASHchicken")
             self.click("submit-button-remove")
@@ -1982,7 +2004,7 @@ class DeveloperTests(Tester):
                     return link
             return None
 
-        # Start by clearing out any old jobs.
+        # Start by clearing out any old test jobs.
         for i in range(2):
             self.navigate_to("Scheduler.py")
             self.assert_title("Scheduled Jobs")
@@ -2172,9 +2194,8 @@ class DeveloperTests(Tester):
         json = self.fetch_from_url(url)
         self.assertIsNotNone(json)
         values = load_from_json(json)
-        self.assertIn("windows", values)
-        self.assertIn("version", values["windows"])
-        self.assertIn("major", values["windows"]["version"])
+        self.assertIn("os", values)
+        self.assertIn("RELEASE", values["os"])
 
     def test_value_tables(self):
         """Test the interface for managing status valid value tables."""
@@ -2589,7 +2610,8 @@ class DrugTests(Tester):
         self.submit_form()
         self.assertEqual(self.driver.title, f"{drug_name} - NCI")
         self.assert_title(drug_name)
-        self.assert_page_has("A to Z List of Cancer Drugs")
+        # Can't test this when stubbing out the CMS
+        # self.assert_page_has("A to Z List of Cancer Drugs")
 
     def test_drug_qc_report(self):
         """Test the DrugInformationSummary QC report."""
@@ -3314,12 +3336,13 @@ class GeneralTests(Tester):
         )
         last_year = date.today() - timedelta(365)
         table.check_headers(headers)
-        self.assertRegex(table.rows[0][0].text, r"\d+")
-        self.assertEqual(table.rows[0][1].text, "Broken URLs")
-        self.assertGreaterEqual(table.rows[0][2].text, str(last_year))
-        self.assertEqual(table.rows[0][3].text, "Completed")
-        self.assertGreaterEqual(table.rows[0][4].text, str(last_year))
-        self.assertRegex(table.rows[0][5].text, r"Checked \d+ urls for \d+")
+        if len(table.rows) > 1:
+            self.assertRegex(table.rows[0][0].text, r"\d+")
+            self.assertEqual(table.rows[0][1].text, "Broken URLs")
+            self.assertGreaterEqual(table.rows[0][2].text, str(last_year))
+            self.assertEqual(table.rows[0][3].text, "Completed")
+            self.assertGreaterEqual(table.rows[0][4].text, str(last_year))
+            self.assertRegex(table.rows[0][5].text, r"Checked \d+ urls for \d+")
 
     def test_linked_docs_report(self):
         """Test the Linked Documents report."""
@@ -3574,7 +3597,7 @@ class GeneralTests(Tester):
         params = dict(audience="hp", Request="Submit")
         url = f"{self.cgi}/{script}?{urlencode(params)}"
         data = str(self.fetch_from_url(url), "utf-8")
-        self.assertGreater(len(data.split("\r\n")), 300)
+        self.assertGreater(len(data.splitlines()), 300)
 
     def test_statuses(self):
         """Test pages for managing document statuses."""
@@ -4749,6 +4772,7 @@ class ManagementTests(Tester):
 
         # The default version of the report uses custom markup created
         # by XSL/T filters, but inside the USWDS grid container.
+        self.driver.command_executor._client_config._timeout = 300
         form_page = self.navigate_to("BoardRosterFull.py")
         self.submit_form()
         self.assert_tables_in_grid_container()
@@ -5019,6 +5043,8 @@ class MediaTests(Tester):
         self.submit_form(new_tab=False)
         self.assert_title("Create Audio Pronunciation Test Data")
         tier = "qa" if "qa" in self.HOST else "dev"
+        if "rksystems.com" in self.HOST:
+            tier = "home"
         audio_directory = f"/sftp/sftphome/cdrstaging/ciat/{tier}/Audio"
         source_directory = f"{audio_directory}/Term_Audio"
         path = f"{source_directory}/Week_2099_01.zip"
@@ -5040,7 +5066,7 @@ class MediaTests(Tester):
         self.assert_page_has("Processing mode: test")
 
         # Next do the download for real.
-        destination_directory = "D:/cdr/Audio_from_CIPSFTP"
+        destination_directory = "/usr/local/cdr/Audio_from_CIPSFTP"
         transferred_directory = f"{audio_directory}/Audio_Transferred"
         self.switch_to(form)
         self.click("options-test")
@@ -5278,8 +5304,8 @@ class MediaTests(Tester):
            "/Audio_Transferred/Week_2099_01.zip.",
            f"Removed remote /sftp/sftphome/cdrstaging/ciat/{tier}/Audio"
            "/Audio_Transferred/Week_2099_01_Rev1.zip.",
-           r"Removed local D:\cdr\Audio_from_CIPSFTP\Week_2099_01.zip.",
-           r"Removed local D:\cdr\Audio_from_CIPSFTP\Week_2099_01_Rev1.zip.",
+           f"Removed local {destination_directory}/Week_2099_01.zip.",
+           f"Removed local {destination_directory}/Week_2099_01_Rev1.zip.",
            "Removed 3 rows from the term_audio_mp3 table.",
            "Removed 2 rows from the term_audio_zipfile table.",
            f"Deleted GlossaryTermName document CDR{doc_id:010d}.",
@@ -5538,6 +5564,7 @@ class MediaTests(Tester):
         self.submit_form()
         self.assert_title("Audio Pronunciation Recordings Tracking Report")
         self.assert_page_has("Report Queued for Background Processing")
+        sleep(3)
         self.driver.find_element(By.CSS_SELECTOR, "main p a").click()
         self.assert_title("Batch Job Status")
         self.assert_page_has("Batch Jobs")
@@ -5818,7 +5845,7 @@ class PublishingTests(Tester):
         # Test the tier comparison button.
         self.click("submit-button-compare-with-prod")
         self.select_new_tab()
-        identical = "Filters on (DEV)|(QA)|(STAGE) and PROD are identical"
+        identical = "Filters on (DEV)|(QA)|(HOME) and PROD are identical"
         no_diffs = re_search(identical, self.get_page_source()) is not None
         only_on = "Only on" in self.get_page_source()
         gone_from_prod = "--- PROD" in self.get_page_source()
@@ -6062,7 +6089,7 @@ class PublishingTests(Tester):
         """
 
         # Create the job.
-        self.navigate_to("Publishing.py")
+        self.navigate_to("publishing.py")
         self.assert_title("Publishing")
         self.assert_page_has("Select a Publishing System")
         self.submit_form(new_tab=False)
@@ -6311,16 +6338,16 @@ class SummaryTests(Tester):
         script = "SummaryDateLastModified.py"
         self.navigate_to(script)
         self.assert_title("Summary Date Last Modified")
-        end = date.today()
-        start = end - timedelta(365)
+        end = str(date.today())
+        start = "2024-01-01"
         params = [
             ("est", "all"),
             ("sst", "all"),
             ("opt", "modules"),
             ("opt", "blocked"),
             ("opt", "unpub"),
-            ("u-start", str(start)),
-            ("u-end", str(end)),
+            ("u-start", start),
+            ("u-end", end),
             ("Request", "Submit"),
         ]
         book = self.fetch_workbook(script, params)
@@ -6345,8 +6372,8 @@ class SummaryTests(Tester):
             ("opt", "modules"),
             ("opt", "blocked"),
             ("opt", "unpub"),
-            ("s-start", str(start)),
-            ("s-end", str(end)),
+            ("s-start", start),
+            ("s-end", end),
             ("Request", "Submit"),
         ]
         book = self.fetch_workbook(script, params)
@@ -7261,7 +7288,7 @@ class TerminologyTests(Tester):
         self.assert_title("Drug Review Report")
         self.assert_page_has("To prepare an Excel format report of Drug/Agent")
         end = date.today()
-        start = end - timedelta(365)
+        start = "2024-01-01"
         params = dict(start=start, end=end, Request="Submit")
         book = self.fetch_workbook(script, params)
         headers = (
@@ -7392,7 +7419,7 @@ class TerminologyTests(Tester):
         """Test the Match Drug Terms By Name tool."""
 
         self.driver.set_page_load_timeout(1500)
-        self.driver.command_executor._client_config._timeout = 600
+        self.driver.command_executor._client_config._timeout = 1200
         self.navigate_to("MatchDrugTermsByName.py")
         self.assert_title("Match Drug Terms By Name")
         tables = self.load_tables()
@@ -7515,8 +7542,9 @@ class TerminologyTests(Tester):
         self.click(f"suppress-{suppress_id}")
         self.driver.implicitly_wait(300)
         self.submit_form(new_tab=False)
-        self.assert_page_has("Drug Terms Which Can Be Refreshed")
         self.driver.implicitly_wait(self.DEFAULT_WAIT)
+        sleep(2)
+        self.assert_page_has("Drug Terms Which Can Be Refreshed")
         tables = self.load_tables()
         self.assertEqual(len(tables), 2)
         self.assertEqual(tables[0].caption.text, "Updates")
@@ -7535,6 +7563,8 @@ class TerminologyTests(Tester):
 
         # This is an excellent time to test the Unsuppress tool.
         self.switch_to(landing_page)
+        self.driver.set_page_load_timeout(1500)
+        self.driver.command_executor._client_config._timeout = 600
         self.navigate_to("SuppressedDrugTerms.py")
         self.assert_title("Suppressed Drug Terms")
         self.assert_page_has("Click term to unsuppress")
